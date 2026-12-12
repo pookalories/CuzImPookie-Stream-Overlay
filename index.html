@@ -223,9 +223,9 @@
           <div class="space-y-4">
             <div class="rounded-2xl border border-slate-700 bg-slate-900 p-5">
               <div class="flex items-center justify-between mb-3"><h2 class="font-bold text-lg">Live-Vorschau</h2><span class="text-xs text-emerald-300">● LIVE</span></div>
-              <div class="relative rounded-xl overflow-hidden border border-slate-700 bg-gradient-to-br from-slate-800 via-slate-950 to-indigo-950" style="height:310px">
-                <div class="absolute top-3 left-3 right-3 flex justify-center gap-2"><div class="rounded-lg bg-slate-950/80 p-2 text-[9px]">⭐ FOLLOWER<br><b id="preview-follower">—</b></div><div class="rounded-lg bg-slate-950/80 p-2 text-[9px]">💎 SUB<br><b id="preview-sub">—</b></div><div class="rounded-lg bg-slate-950/80 p-2 text-[9px]">💸 DONATOR<br><b id="preview-dono">—</b></div></div>
-                <div class="absolute right-3 top-24 bottom-3 w-36 rounded-xl bg-slate-950/75 border border-white/10 p-2 text-[10px]"><b>TWITCH CHAT</b><div class="text-slate-300 mt-3">Moin! 👋</div><div class="text-sky-300 mt-2">Nice Overlay!</div><div class="text-emerald-300 mt-2">Lets gooo</div></div>
+              <div id="preview-canvas" class="relative rounded-xl overflow-hidden border border-slate-700 bg-gradient-to-br from-slate-800 via-slate-950 to-indigo-950" style="height:310px;touch-action:none"><div class="absolute top-2 left-2 z-10 rounded bg-sky-400 px-2 py-1 text-[9px] font-bold text-slate-950">ELEMENTE ZIEHEN</div>
+                <div data-drag-item="latest" class="absolute z-20 flex cursor-grab active:cursor-grabbing gap-1 rounded-lg border border-dashed border-sky-400/70 bg-slate-950/80 p-2 text-[9px] select-none"><div>⭐ FOLLOWER<br><b id="preview-follower">—</b></div><div>💎 SUB<br><b id="preview-sub">—</b></div><div>💸 DONATOR<br><b id="preview-dono">—</b></div></div>
+                <div data-drag-item="chat" class="absolute z-20 right-2 top-24 bottom-3 w-36 cursor-grab active:cursor-grabbing rounded-xl border border-dashed border-sky-400/70 bg-slate-950/75 p-2 text-[10px] select-none"><b>TWITCH CHAT</b><div class="text-slate-300 mt-3">Moin! 👋</div><div class="text-sky-300 mt-2">Nice Overlay!</div><div class="text-emerald-300 mt-2">Lets gooo</div></div>
                 <div class="absolute bottom-3 left-3 text-[10px] text-slate-400">Stream preview · transparent background in OBS</div>
               </div>
               <p class="text-xs text-slate-400 mt-3">Die Vorschau aktualisiert sich während du Einstellungen änderst.</p>
@@ -508,6 +508,20 @@
     bind('cfg-alert-duration','alertDuration',Number);bind('cfg-alert-color','alertColor',v=>v);
     const usePreset=(name)=>{const presets={default:{...defaults},neon:{accent:'#d946ef',bg:'#12051f',opacity:84,blur:18,radius:22,gradient:true,animation:'fade'},minimal:{accent:'#ffffff',bg:'#111827',opacity:58,blur:4,radius:8,gradient:false,animation:'none'},gaming:{accent:'#22c55e',bg:'#071a12',opacity:90,blur:16,radius:18,gradient:true,animation:'slide'}};cfg={...cfg,...presets[name]};persist()};
     $('preset-default').onclick=()=>usePreset('default');$('preset-neon').onclick=()=>usePreset('neon');$('preset-minimal').onclick=()=>usePreset('minimal');$('preset-gaming').onclick=()=>usePreset('gaming');
+    // Drag-and-drop editor inside the live preview. Coordinates are saved with the normal config/cloud sync.
+    const preview=$('preview-canvas');
+    if(preview){
+      const latestPreview=preview.querySelector('[data-drag-item="latest"]');
+      const chatPreview=preview.querySelector('[data-drag-item="chat"]');
+      const paintPreview=()=>{if(latestPreview){latestPreview.style.left=cfg.latestX+'%';latestPreview.style.top=cfg.latestY+'%';latestPreview.style.transform='translateX(-50%)';}if(chatPreview){chatPreview.style.right=(100-cfg.chatX)+'%';chatPreview.style.left='auto';chatPreview.style.top=cfg.chatY+'%';chatPreview.style.bottom='auto';chatPreview.style.height='190px';}};
+      paintPreview();
+      preview.querySelectorAll('[data-drag-item]').forEach(item=>{
+        item.addEventListener('pointerdown',e=>{e.preventDefault();item.setPointerCapture(e.pointerId);item.dataset.dragging='1';item.classList.add('opacity-80');});
+        item.addEventListener('pointermove',e=>{if(item.dataset.dragging!=='1')return;const r=preview.getBoundingClientRect();const x=Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100));const y=Math.max(0,Math.min(90,(e.clientY-r.top)/r.height*100));if(item.dataset.dragItem==='latest'){cfg.latestX=x;cfg.latestY=y;}else{cfg.chatX=100-x;cfg.chatY=y;}paintPreview();syncInputs();});
+        const finish=()=>{if(item.dataset.dragging==='1'){delete item.dataset.dragging;item.classList.remove('opacity-80');persist();}};
+        item.addEventListener('pointerup',finish);item.addEventListener('pointercancel',finish);
+      });
+    }
     $('panic-toggle').onclick=()=>{cfg.panicMode=!cfg.panicMode;persist()};
     $('admin-close').onclick=()=>{const u=new URL(location.href);u.searchParams.delete('admin');location.href=u.toString()};
     $('admin-reset').onclick=()=>{cfg={...defaults};persist();if($('channel-input'))$('channel-input').value=cfg.channel;connectTwitch(cfg.channel)};
