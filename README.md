@@ -48,3 +48,13 @@ visibility toggles and channel) sync from Admin to OBS.
 Twitch chat remains a public read-only IRC connection.
 Follower/subscriber/donation test buttons are demo events. Real Twitch EventSub
 and donation-provider events require a separate authenticated server integration.
+
+
+ADMIN PANEL EXTENSIONS
+- Design Studio: font, animation style, gradient background and widget positioning sliders.
+- Presets: Clean, Neon, Minimal and Gaming.
+- Widget visibility controls for chat and latest events remain in Display settings.
+- Alert appearance controls are prepared for test events. Real Twitch EventSub alerts
+  are not connected yet and require a separate authenticated integration.
+- Safety controls: global Panic Screen, hide chat, hide latest events, and blur
+  usernames in chat/latest-event labels.
