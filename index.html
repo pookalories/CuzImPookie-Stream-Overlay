@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CuzImPookie Stream Overlay · Control Room</title>
+    <meta name="description" content="CuzImPookie Stream Overlay mit separatem Control Panel und Live-Vorschau.">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root { --panel-bg: rgba(11,17,30,.72); --panel-border: rgba(148,163,184,.22); --accent:#38bdf8; --chat-width:360px; --chat-bottom:48px; --chat-top:96px; --chat-right:16px; --glass-blur:12px; --panel-radius:16px; }
+        html, body { width:100%; height:100%; min-height:100%; margin:0; padding:0; overflow:hidden; background:transparent; user-select:none; font-family:Inter,sans-serif; }
+        * { box-sizing:border-box; }
+        body { font-size:14px; }
+        @media (max-width:700px) {
+            header { left:8px!important; right:8px!important; top:8px!important; gap:6px!important; }
+            header > div { min-width:0!important; flex:1 1 29%; padding:8px!important; gap:6px!important; }
+            header > div span:last-child { max-width:100px!important; font-size:11px!important; }
+            aside { width:min(300px,calc(100vw - 16px))!important; right:8px!important; top:100px!important; bottom:12px!important; }
+        }
+
+        .glass-card {
+            background: var(--panel-bg);
+            backdrop-filter: blur(var(--glass-blur));
+            -webkit-backdrop-filter: blur(var(--glass-blur));
+            border: 1px solid var(--panel-border);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.45);
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        @keyframes slideInRight {
+            0% { opacity: 0; transform: translateX(14px); }
+            100% { opacity: 1; transform: translateX(0); }
+        }
+        .msg-enter {
+            animation: slideInRight 0.22s ease-out forwards;
+        }
+
+        .twitch-emote {
+            display: inline-block;
+            height: 1.4em;
+            vertical-align: middle;
+            margin: -0.2em 2px;
+        }
+    </style>
+</head>
+<body class="font-sans text-white antialiased relative w-full h-full">
+
+    <!-- OBEN: NUR LATEST FOLLOWER, LATEST SUBSCRIBER & LATEST DONATOR -->
+    <header id="latest-bar" class="fixed top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-center gap-3 pointer-events-none">
+        <!-- Latest Follower -->
+        <div class="glass-card rounded-2xl px-4 py-2.5 flex items-center gap-3 min-w-[210px]">
+            <span class="text-lg">⭐</span>
+            <div class="flex flex-col">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-sky-400 leading-none">Latest Follower</span>
+                <span id="latest-follower" class="text-sm font-bold text-white mt-0.5 truncate max-w-[160px]">—</span>
+            </div>
+        </div>
+
+        <!-- Latest Subscriber -->
+        <div class="glass-card rounded-2xl px-4 py-2.5 flex items-center gap-3 min-w-[210px]">
+            <span class="text-lg">💎</span>
+            <div class="flex flex-col">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-amber-300 leading-none">Latest Subscriber</span>
+                <span id="latest-subscriber" class="text-sm font-bold text-white mt-0.5 truncate max-w-[160px]">—</span>
+            </div>
+        </div>
+
+        <!-- Latest Donator -->
+        <div class="glass-card rounded-2xl px-4 py-2.5 flex items-center gap-3 min-w-[210px]">
+            <span class="text-lg">💸</span>
+            <div class="flex flex-col">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400 leading-none">Latest Donator</span>
+                <span id="latest-donator" class="text-sm font-bold text-white mt-0.5 truncate max-w-[160px]">—</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- RECHTS: TWITCH CHAT -->
+    <aside id="chat-panel" class="fixed top-24 bottom-12 right-4 w-[320px] sm:w-[360px] max-w-[calc(100vw-2rem)] z-20 flex flex-col justify-end pointer-events-none">
+        <div class="glass-card rounded-2xl p-3.5 h-full max-h-[540px] flex flex-col justify-end overflow-hidden">
+            <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/60 shrink-0">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-200">Twitch Chat</span>
+                <span id="chat-status" class="text-[11px] text-slate-400">Verbinde...</span>
+            </div>
+            <div id="chat-messages" class="flex flex-col gap-2 overflow-y-auto no-scrollbar pr-0.5"></div>
+        </div>
+    </aside>
+
+    <!-- KLEINE TEST- / KANAL-LEISTE UNTEN (MIT ?obs=1 AUSBLENDRBAR) -->
+    <div id="controls-bar" class="fixed bottom-3 left-4 z-30 glass-card rounded-xl px-3 py-1.5 flex flex-wrap items-center gap-2 text-xs">
+        <input id="channel-input" type="text" value="cuzimpookie" placeholder="Kanal"
+            class="bg-slate-900/90 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white w-28 outline-none">
+        <button onclick="changeChannel()" class="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold px-2.5 py-1 rounded-lg cursor-pointer">
+            OK
+        </button>
+        <button onclick="testFollow()" class="bg-slate-800 hover:bg-slate-700 text-sky-300 px-2 py-1 rounded-lg cursor-pointer">
+            +Follower
+        </button>
+        <button onclick="testSub()" class="bg-slate-800 hover:bg-slate-700 text-amber-300 px-2 py-1 rounded-lg cursor-pointer">
+            +Sub
+        </button>
+        <button onclick="testDonator()" class="bg-slate-800 hover:bg-slate-700 text-emerald-300 px-2 py-1 rounded-lg cursor-pointer">
+            +Donator
+        </button>
+        <button onclick="testChat()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-1 rounded-lg cursor-pointer">
+            +Chat
+        </button>
+        <button onclick="document.getElementById('controls-bar').style.display='none'" title="Leiste ausblenden"
+            class="text-slate-400 hover:text-white px-1.5 py-0.5 cursor-pointer">
+            ✕
+        </button>
+    </div>
+
+
+    <section id="admin-panel" class="hidden fixed inset-0 z-[100] bg-slate-950/95 text-white overflow-y-auto" style="user-select:text">
+      <div class="max-w-6xl mx-auto p-5 md:p-8">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-7">
+          <div><div class="text-xs uppercase tracking-[.25em] text-sky-300 font-bold">CUZIMPOOKIE / CONTROL ROOM</div><h1 class="text-3xl font-extrabold mt-1">Overlay Control Panel</h1><p class="text-slate-400 text-sm mt-1">Passe dein Stream-Overlay unabhängig von OBS an.</p></div>
+          <div class="flex gap-2"><button id="admin-reset" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm">Zurücksetzen</button><button id="admin-close" class="px-4 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm">Overlay ansehen</button></div>
+        </div>
+        <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(300px,.8fr)] gap-5">
+          <div class="space-y-4">
+            <div class="rounded-2xl border border-slate-700 bg-slate-900 p-5">
+              <h2 class="font-bold text-lg mb-4">Darstellung</h2>
+              <div class="grid sm:grid-cols-2 gap-4">
+                <label class="text-sm text-slate-300">Akzentfarbe <input id="cfg-accent" type="color" class="block w-full h-11 mt-2 rounded-lg bg-slate-800 border-0"></label>
+                <label class="text-sm text-slate-300">Panel-Hintergrund <input id="cfg-bg" type="color" class="block w-full h-11 mt-2 rounded-lg bg-slate-800 border-0"></label>
+                <label class="text-sm text-slate-300">Transparenz <input id="cfg-opacity" type="range" min="20" max="100" class="block w-full mt-4"></label>
+                <label class="text-sm text-slate-300">Chat-Breite <input id="cfg-width" type="range" min="260" max="560" step="10" class="block w-full mt-4"></label>
+                <label class="text-sm text-slate-300">Unschärfe <input id="cfg-blur" type="range" min="0" max="24" class="block w-full mt-4"></label>
+                <label class="text-sm text-slate-300">Eckenradius <input id="cfg-radius" type="range" min="0" max="32" class="block w-full mt-4"></label>
+              </div>
+              <div class="grid sm:grid-cols-2 gap-3 mt-5">
+                <label class="flex items-center gap-3 text-sm"><input id="cfg-show-latest" type="checkbox" class="accent-sky-400"> Latest-Events anzeigen</label>
+                <label class="flex items-center gap-3 text-sm"><input id="cfg-show-chat" type="checkbox" class="accent-sky-400"> Chat anzeigen</label>
+              </div>
+            </div>
+            <div class="rounded-2xl border border-slate-700 bg-slate-900 p-5">
+              <h2 class="font-bold text-lg mb-2">Kanal & Testevents</h2><p class="text-xs text-slate-400 mb-4">Teste Events direkt in der Vorschau.</p>
+              <label class="block text-sm text-slate-300">Twitch-Kanal<input id="cfg-channel" class="w-full mt-2 rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-white" value="cuzimpookie"></label>
+              <div class="flex flex-wrap gap-2 mt-4">
+                <button id="admin-follow" class="px-3 py-2 rounded-lg bg-slate-800 text-sky-300 text-sm">＋ Follower</button>
+                <button id="admin-sub" class="px-3 py-2 rounded-lg bg-slate-800 text-amber-300 text-sm">＋ Sub</button>
+                <button id="admin-dono" class="px-3 py-2 rounded-lg bg-slate-800 text-emerald-300 text-sm">＋ Donator</button>
+                <button id="admin-chat" class="px-3 py-2 rounded-lg bg-slate-800 text-white text-sm">＋ Chat</button>
+              </div>
+            </div>
+          </div>
+          <div class="space-y-4">
+            <div class="rounded-2xl border border-slate-700 bg-slate-900 p-5">
+              <div class="flex items-center justify-between mb-3"><h2 class="font-bold text-lg">Live-Vorschau</h2><span class="text-xs text-emerald-300">● LIVE</span></div>
+              <div class="relative rounded-xl overflow-hidden border border-slate-700 bg-gradient-to-br from-slate-800 via-slate-950 to-indigo-950" style="height:310px">
+                <div class="absolute top-3 left-3 right-3 flex justify-center gap-2"><div class="rounded-lg bg-slate-950/80 p-2 text-[9px]">⭐ FOLLOWER<br><b id="preview-follower">—</b></div><div class="rounded-lg bg-slate-950/80 p-2 text-[9px]">💎 SUB<br><b id="preview-sub">—</b></div><div class="rounded-lg bg-slate-950/80 p-2 text-[9px]">💸 DONATOR<br><b id="preview-dono">—</b></div></div>
+                <div class="absolute right-3 top-24 bottom-3 w-36 rounded-xl bg-slate-950/75 border border-white/10 p-2 text-[10px]"><b>TWITCH CHAT</b><div class="text-slate-300 mt-3">Moin! 👋</div><div class="text-sky-300 mt-2">Nice Overlay!</div><div class="text-emerald-300 mt-2">Lets gooo</div></div>
+                <div class="absolute bottom-3 left-3 text-[10px] text-slate-400">Stream preview · transparent background in OBS</div>
+              </div>
+              <p class="text-xs text-slate-400 mt-3">Die Vorschau aktualisiert sich während du Einstellungen änderst.</p>
+            </div>
+            <div class="rounded-2xl border border-sky-500/30 bg-slate-900 p-5">
+              <div class="flex items-center justify-between gap-3 mb-2"><h2 class="font-bold text-lg">Cloud Live Sync</h2><span id="cloud-status" class="text-xs text-amber-300">Nicht verbunden</span></div>
+              <p class="text-xs text-slate-400 mb-4">Verbinde ein eigenes Supabase-Projekt, damit Änderungen aus diesem Admin Panel sofort in OBS ankommen. Verwende hierfür ein separates Projekt – nicht das von Pookalories.</p>
+              <label class="block text-sm text-slate-300">Supabase Project URL<input id="cloud-url" type="url" placeholder="https://xxxx.supabase.co" class="w-full mt-2 rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-white"></label>
+              <label class="block text-sm text-slate-300 mt-3">Supabase anon / publishable key<input id="cloud-key" type="password" placeholder="sb_publishable_… oder anon key" class="w-full mt-2 rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-white"></label>
+              <div class="grid sm:grid-cols-2 gap-3 mt-3"><label class="block text-sm text-slate-300">Admin-E-Mail<input id="cloud-email" type="email" autocomplete="username" class="w-full mt-2 rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-white"></label><label class="block text-sm text-slate-300">Passwort<input id="cloud-password" type="password" autocomplete="current-password" class="w-full mt-2 rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-white"></label></div>
+              <div class="flex flex-wrap gap-2 mt-4"><button id="cloud-connect" class="rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold px-4 py-2 text-sm">Anmelden & verbinden</button><button id="cloud-signup" class="rounded-lg bg-slate-800 hover:bg-slate-700 text-white px-4 py-2 text-sm">Admin-Konto erstellen</button></div>
+              <p class="text-[11px] text-slate-500 mt-3">Der öffentliche anon/publishable Key darf im Overlay verwendet werden. Niemals einen service_role- oder Secret-Key eintragen.</p>
+            </div>
+            <div class="rounded-2xl border border-slate-700 bg-slate-900 p-5">
+              <h2 class="font-bold text-lg mb-2">OBS-Verbindung</h2>
+              <p class="text-xs text-slate-400 mb-3">Erzeuge eine Overlay-URL mit deinen aktuellen Einstellungen. Für Änderungen in einer bereits laufenden OBS-Quelle muss die URL neu übernommen bzw. die Quelle aktualisiert werden.</p>
+              <button id="copy-obs-url" class="w-full rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold py-3 text-sm">OBS-URL kopieren</button>
+              <p id="admin-feedback" class="text-xs text-slate-400 mt-3">Einstellungen werden in diesem Browser gespeichert.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <script>
+        let channel = 'cuzimpookie';
+        let ws = null;
+        let pingTimer = null;
+        const fallbackColors = ['#38bdf8', '#fbbf24', '#34d399', '#f472b6', '#a78bfa', '#fb923c'];
+
+        function setLatestFollower(name) {
+            document.getElementById('latest-follower').textContent = name || '—';
+        }
+
+        function setLatestSubscriber(name) {
+            document.getElementById('latest-subscriber').textContent = name || '—';
+        }
+
+        function setLatestDonator(name, amount) {
+            const label = amount ? `${name} (${amount})` : (name || '—');
+            document.getElementById('latest-donator').textContent = label;
+        }
+
+        function connectTwitch(targetChannel) {
+            if (pingTimer) clearInterval(pingTimer);
+            if (ws) {
+                ws.onclose = null;
+                ws.close();
+                ws = null;
+            }
+
+            channel = targetChannel.replace(/^#/, '').toLowerCase().trim() || 'cuzimpookie';
+            document.getElementById('chat-status').textContent = 'Verbinde...';
+
+            try {
+                ws = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+            } catch (e) {
+                document.getElementById('chat-status').textContent = 'Vorschau';
+                return;
+            }
+
+            ws.onopen = () => {
+                ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
+                ws.send('PASS SCHMOOPIIE');
+                ws.send(`NICK justinfan${Math.floor(10000 + Math.random() * 89999)}`);
+                ws.send(`JOIN #${channel}`);
+                document.getElementById('chat-status').textContent = `#${channel}`;
+
+                pingTimer = setInterval(() => {
+                    if (ws && ws.readyState === WebSocket.OPEN) {
+                        ws.send('PING :tmi.twitch.tv');
+                    }
+                }, 240000);
+            };
+
+            ws.onmessage = (event) => {
+                const lines = event.data.split('\r\n');
+                for (const line of lines) {
+                    if (!line) continue;
+                    if (line.startsWith('PING')) {
+                        ws.send('PONG :tmi.twitch.tv');
+                        continue;
+                    }
+                    if (line.includes('PRIVMSG')) {
+                        handlePrivMsg(line);
+                    }
+                }
+            };
+
+            ws.onerror = () => {
+                document.getElementById('chat-status').textContent = 'Vorschau';
+            };
+
+            ws.onclose = () => {
+                document.getElementById('chat-status').textContent = 'Vorschau';
+            };
+        }
+
+        function handlePrivMsg(rawLine) {
+            let tags = {};
+            let rest = rawLine;
+
+            if (rawLine.startsWith('@')) {
+                const idx = rawLine.indexOf(' ');
+                for (const part of rawLine.slice(1, idx).split(';')) {
+                    const [k, v] = part.split('=');
+                    tags[k] = v || '';
+                }
+                rest = rawLine.slice(idx + 1);
+            }
+
+            const match = rest.match(/^:([^!]+)![^ ]+ PRIVMSG #[^ ]+ :(.*)$/);
+            if (!match) return;
+
+            const username = tags['display-name'] || match[1];
+            const text = match[2];
+            const color = tags['color'] || getColor(username);
+            const emotes = tags['emotes'] || '';
+
+            appendChatMessage(username, color, text, emotes);
+        }
+
+        function appendChatMessage(username, color, text, emotesTag = '') {
+            const box = document.getElementById('chat-messages');
+            const item = document.createElement('div');
+            item.className = 'msg-enter bg-slate-950/70 border border-slate-800/70 rounded-xl px-3 py-1.5 text-xs leading-relaxed break-words';
+            item.innerHTML = `<span class="font-bold" style="color:${color}">${escapeHtml(username)}</span><span class="text-slate-400 mr-1.5">:</span><span class="text-slate-100">${renderEmotes(text, emotesTag)}</span>`;
+
+            box.appendChild(item);
+            while (box.children.length > 30) {
+                box.removeChild(box.firstChild);
+            }
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function renderEmotes(text, emotesTag) {
+            if (!emotesTag) return escapeHtml(text);
+            const chars = Array.from(text);
+            const list = [];
+
+            for (const group of emotesTag.split('/')) {
+                const [id, ranges] = group.split(':');
+                if (!ranges) continue;
+                for (const r of ranges.split(',')) {
+                    const [start, end] = r.split('-').map(Number);
+                    list.push({ start, end, id });
+                }
+            }
+
+            list.sort((a, b) => b.start - a.start);
+            for (const e of list) {
+                const img = `<img class="twitch-emote" src="https://static-cdn.jtvnw.net/emoticons/v2/${e.id}/default/dark/2.0" alt="emote">`;
+                chars.splice(e.start, e.end - e.start + 1, img);
+            }
+
+            return chars.map(c => c.startsWith('<img ') ? c : escapeHtml(c)).join('');
+        }
+
+        function getColor(name) {
+            let hash = 0;
+            for (let i = 0; i < name.length; i++) {
+                hash = name.charCodeAt(i) + ((hash << 5) - hash);
+            }
+            return fallbackColors[Math.abs(hash) % fallbackColors.length];
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function changeChannel() {
+            const val = document.getElementById('channel-input').value.trim();
+            if (!val) return;
+            document.getElementById('chat-messages').innerHTML = '';
+            connectTwitch(val);
+        }
+
+        const sampleChat = [
+            ['NachtFalke', '#38bdf8', 'Moin CuzImPookie!'],
+            ['Kira_99', '#f472b6', 'Sieht super clean aus so!'],
+            ['DevTobi', '#34d399', 'Läuft der Stream flüssig?']
+        ];
+        let chatIdx = 0;
+
+        function testChat() {
+            const [u, c, m] = sampleChat[chatIdx % sampleChat.length];
+            chatIdx++;
+            appendChatMessage(u, c, m);
+        }
+
+        function testFollow() {
+            const names = ['Maxi_TV', 'SnowWolf', 'Elena_Vibes', 'Lukas_HD'];
+            setLatestFollower(names[Math.floor(Math.random() * names.length)]);
+        }
+
+        function testSub() {
+            const names = ['SubHero', 'Mina_Plays', 'Felix_01'];
+            setLatestSubscriber(names[Math.floor(Math.random() * names.length)]);
+        }
+
+        function testDonator() {
+            const entries = [['Leon_K', '5,00 €'], ['Anna_S', '10,00 €'], ['Tim_Dev', '3,00 €']];
+            const [name, amt] = entries[Math.floor(Math.random() * entries.length)];
+            setLatestDonator(name, amt);
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('channel')) {
+                channel = params.get('channel');
+                document.getElementById('channel-input').value = channel;
+            }
+            if (params.get('obs') === '1') {
+                document.getElementById('controls-bar').style.display = 'none';
+            }
+            connectTwitch(channel);
+        });
+    </script>
+
+<script>
+(() => {
+  const defaults={accent:'#38bdf8',bg:'#0b111e',opacity:72,width:360,blur:12,radius:16,showLatest:true,showChat:true,channel:'cuzimpookie'};
+  const params=new URLSearchParams(location.search);
+  const admin=params.get('admin')==='1';
+  const decodeConfig=()=>{try{const raw=new URLSearchParams(location.hash.slice(1)).get('cfg');return raw?{...defaults,...JSON.parse(decodeURIComponent(escape(atob(raw.replace(/ /g,'+')))))}:null}catch{return null}};
+  let cfg={...defaults,...(decodeConfig()||{})};
+  try{cfg={...cfg,...JSON.parse(localStorage.getItem('cuzimpookie_overlay_config')||'{}')}}catch{}
+  const $=id=>document.getElementById(id);
+  function apply(){
+    document.documentElement.style.setProperty('--accent',cfg.accent);
+    document.documentElement.style.setProperty('--panel-bg',hexRgba(cfg.bg,cfg.opacity/100));
+    document.documentElement.style.setProperty('--chat-width',cfg.width+'px');
+    document.documentElement.style.setProperty('--glass-blur',cfg.blur+'px');
+    document.documentElement.style.setProperty('--panel-radius',cfg.radius+'px');
+    const chat=$('chat-panel'), latest=$('latest-bar');
+    if(chat){chat.style.width=`min(${cfg.width}px,calc(100vw - 2rem))`;chat.style.display=cfg.showChat?'flex':'none'}
+    if(latest) latest.style.display=cfg.showLatest?'flex':'none';
+    document.querySelectorAll('.glass-card').forEach(el=>el.style.borderRadius=cfg.radius+'px');
+    const bar=$('controls-bar'); if(bar && params.get('obs')==='1')bar.style.display='none';
+  }
+  function hexRgba(hex,a){const h=hex.replace('#','');const n=parseInt(h,16);return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`}
+  function persist(){try{localStorage.setItem('cuzimpookie_overlay_config',JSON.stringify(cfg))}catch{}apply();syncInputs();window.dispatchEvent(new CustomEvent('overlay-config-change',{detail:{...cfg}}))}
+  window.__overlayApplyRemote=(remote)=>{cfg={...cfg,...remote};try{localStorage.setItem('cuzimpookie_overlay_config',JSON.stringify(cfg))}catch{}apply();syncInputs();if(cfg.channel&&$('channel-input')&&$('channel-input').value!==cfg.channel){$('channel-input').value=cfg.channel;connectTwitch(cfg.channel)}};
+  function syncInputs(){
+    const map={accent:'cfg-accent',bg:'cfg-bg',opacity:'cfg-opacity',width:'cfg-width',blur:'cfg-blur',radius:'cfg-radius',showLatest:'cfg-show-latest',showChat:'cfg-show-chat',channel:'cfg-channel'};
+    Object.entries(map).forEach(([k,id])=>{const el=$(id);if(el)el.type==='checkbox'?el.checked=!!cfg[k]:el.value=cfg[k]});
+    const feedback=$('admin-feedback');if(feedback)feedback.textContent=`Gespeichert · Chatbreite ${cfg.width}px · Transparenz ${cfg.opacity}%`;
+  }
+  if(admin){
+    $('admin-panel').classList.remove('hidden');
+    const bind=(id,key,convert=v=>v)=>$(id).addEventListener('input',e=>{cfg[key]=convert(e.target.type==='checkbox'?e.target.checked:e.target.value);persist()});
+    bind('cfg-accent','accent');bind('cfg-bg','bg');bind('cfg-opacity','opacity',Number);bind('cfg-width','width',Number);bind('cfg-blur','blur',Number);bind('cfg-radius','radius',Number);bind('cfg-show-latest','showLatest',v=>!!v);bind('cfg-show-chat','showChat',v=>!!v);bind('cfg-channel','channel',v=>v.trim().toLowerCase());
+    $('admin-close').onclick=()=>{const u=new URL(location.href);u.searchParams.delete('admin');location.href=u.toString()};
+    $('admin-reset').onclick=()=>{cfg={...defaults};persist();if($('channel-input'))$('channel-input').value=cfg.channel;connectTwitch(cfg.channel)};
+    $('admin-follow').onclick=()=>{testFollow();$('preview-follower').textContent=$('latest-follower').textContent};
+    $('admin-sub').onclick=()=>{testSub();$('preview-sub').textContent=$('latest-subscriber').textContent};
+    $('admin-dono').onclick=()=>{testDonator();$('preview-dono').textContent=$('latest-donator').textContent};
+    $('admin-chat').onclick=()=>testChat();
+    $('copy-obs-url').onclick=async()=>{const u=new URL(location.href);u.searchParams.delete('admin');u.searchParams.set('obs','1');const bytes=btoa(unescape(encodeURIComponent(JSON.stringify(cfg))));u.hash='cfg='+encodeURIComponent(bytes);const cloud=window.__overlayCloudPublic||{};if(cloud.url&&cloud.key){u.searchParams.set('sb_url',cloud.url);u.searchParams.set('sb_key',cloud.key);u.searchParams.set('room','cuzimpookie-overlay')}try{await navigator.clipboard.writeText(u.toString());$('admin-feedback').textContent='OBS-URL wurde kopiert.'}catch{$('admin-feedback').textContent=u.toString()}};
+    syncInputs();
+  } else if(decodeConfig()){cfg={...defaults,...decodeConfig()}}
+  apply();
+  if(cfg.channel && cfg.channel!== 'cuzimpookie' && $('channel-input')){$('channel-input').value=cfg.channel;connectTwitch(cfg.channel)}
+})();
+</script>
+
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const isAdmin = params.get('admin') === '1';
+  const room = params.get('room') || 'cuzimpookie-overlay';
+  let client = null, channel = null, user = null, applyingRemote = false;
+  const saved = (() => { try { return JSON.parse(localStorage.getItem('cuzimpookie_cloud') || '{}'); } catch { return {}; } })();
+  const url = params.get('sb_url') || saved.url || '';
+  const key = params.get('sb_key') || saved.key || '';
+  window.__overlayCloudPublic = {url, key};
+  if (isAdmin) { if ($('cloud-url')) $('cloud-url').value = url; if ($('cloud-key')) $('cloud-key').value = key; }
+  function status(message, good=false) { const el=$('cloud-status'); if(el){el.textContent=message;el.className='text-xs '+(good?'text-emerald-300':'text-amber-300');} }
+  function applyRemote(settings) {
+    if (!settings || typeof settings !== 'object') return;
+    applyingRemote = true;
+    window.__overlayApplyRemote?.(settings);
+    applyingRemote = false;
+  }
+  async function loadCurrent() {
+    const {data,error}=await client.from('overlay_settings').select('settings').eq('room',room).maybeSingle();
+    if(error) throw error;
+    if(data?.settings) applyRemote(data.settings);
+  }
+  async function startRealtime() {
+    if (!client) return;
+    await loadCurrent();
+    if (channel) await client.removeChannel(channel);
+    channel=client.channel('overlay-live-'+room).on('postgres_changes',{event:'*',schema:'public',table:'overlay_settings',filter:'room=eq.'+room},payload=>{
+      if(payload.new?.settings) applyRemote(payload.new.settings);
+    }).subscribe((state)=>{ if(state==='SUBSCRIBED') status('Live verbunden',true); else if(state==='CHANNEL_ERROR'||state==='TIMED_OUT') status('Live-Verbindung unterbrochen'); });
+  }
+  function makeClient(projectUrl,anonKey) {
+    if(!window.supabase?.createClient) throw new Error('Supabase SDK konnte nicht geladen werden.');
+    client=window.supabase.createClient(projectUrl,anonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+  }
+  async function connectAdmin(signUp=false) {
+    const projectUrl=$('cloud-url').value.trim(), anonKey=$('cloud-key').value.trim();
+    const email=$('cloud-email').value.trim(), password=$('cloud-password').value;
+    if(!projectUrl||!anonKey||!email||!password){status('Bitte alle Felder ausfüllen.');return;}
+    try {
+      status('Verbinde…'); makeClient(projectUrl,anonKey);
+      const auth=signUp?await client.auth.signUp({email,password}):await client.auth.signInWithPassword({email,password});
+      if(auth.error) throw auth.error;
+      user=auth.data.user;
+      if(!auth.data.session){status('Bestätige zuerst deine E-Mail.');return;}
+      window.__overlayCloudPublic={url:projectUrl,key:anonKey};
+      localStorage.setItem('cuzimpookie_cloud',JSON.stringify({url:projectUrl,key:anonKey}));
+      await startRealtime();
+      status('Admin verbunden · Live aktiv',true);
+      $('admin-feedback').textContent='Cloud-Sync aktiv. Änderungen werden sofort an OBS übertragen.';
+    } catch(e) { status('Fehler: '+(e.message||'Verbindung fehlgeschlagen')); }
+  }
+  async function saveRemote(settings) {
+    if(!client||!user||applyingRemote) return;
+    const {error}=await client.from('overlay_settings').upsert({room,settings,owner_user_id:user.id,updated_at:new Date().toISOString()},{onConflict:'room'});
+    if(error) status('Speichern fehlgeschlagen: '+error.message);
+  }
+  if(isAdmin) {
+    $('cloud-connect')?.addEventListener('click',()=>connectAdmin(false));
+    $('cloud-signup')?.addEventListener('click',()=>connectAdmin(true));
+    window.addEventListener('overlay-config-change',e=>saveRemote(e.detail));
+  }
+  if(!isAdmin && url && key) {
+    try { makeClient(url,key); startRealtime().catch(e=>console.warn('Overlay sync:',e.message)); }
+    catch(e){console.warn(e.message);}
+  }
+  // Allow the existing admin UI to apply settings received from the cloud.
+  const waitForConfig=()=>{ if(window.__overlayApplyRemote) return; setTimeout(waitForConfig,50); };
+  waitForConfig();
+})();
+</script>
+
+</body>
+</html>
