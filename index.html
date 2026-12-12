@@ -63,6 +63,9 @@
             vertical-align: middle;
             margin: -0.2em 2px;
         }
+        body.fade-animations .msg-enter { animation-name: fadeIn; }
+        body.no-animations .msg-enter { animation: none; }
+        @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
         body.censor-names #latest-follower,
         body.censor-names #latest-subscriber,
         body.censor-names #latest-donator,
@@ -198,10 +201,7 @@
             </div>
             <div class="rounded-2xl border border-amber-500/30 bg-slate-900 p-5">
               <h2 class="font-bold text-lg mb-3">Widget-Manager & Alerts</h2>
-              <div class="grid sm:grid-cols-2 gap-3">
-                <label class="flex items-center gap-2 text-sm text-slate-300"><input id="cfg-show-latest" type="checkbox" class="accent-sky-400"> Latest-Events</label>
-                <label class="flex items-center gap-2 text-sm text-slate-300"><input id="cfg-show-chat" type="checkbox" class="accent-sky-400"> Twitch-Chat</label>
-              </div>
+              <p class="text-sm text-slate-300">Sichtbarkeit von Chat und Latest-Events steuerst du oben unter „Darstellung“.</p>
               <label class="block text-sm text-slate-300 mt-4">Event-Animationsdauer <input id="cfg-alert-duration" type="range" min="1" max="10" class="block w-full mt-2"></label>
               <label class="block text-sm text-slate-300 mt-3">Alert-Textfarbe <input id="cfg-alert-color" type="color" class="block w-full h-10 mt-2 rounded-lg bg-slate-800 border-0"></label>
               <p class="text-xs text-slate-500 mt-3">Testevents nutzen diese Darstellung. Echte Twitch-Follow-/Sub-Alerts benötigen später eine Twitch-EventSub-Anbindung.</p>
@@ -476,6 +476,8 @@
     document.body.style.fontFamily=cfg.font+',sans-serif';
     document.body.classList.toggle('no-animations',cfg.animation==='none');
     document.body.classList.toggle('fade-animations',cfg.animation==='fade');
+    document.documentElement.style.setProperty('--alert-duration',(Number(cfg.alertDuration)||4)+'s');
+    document.documentElement.style.setProperty('--alert-color',cfg.alertColor||cfg.accent);
     const chat=$('chat-panel'), latest=$('latest-bar');
     if(chat){chat.style.width=`min(${cfg.width}px,calc(100vw - 2rem))`;chat.style.display=(cfg.showChat&&!cfg.censorChat)?'flex':'none';chat.style.right=(100-cfg.chatX)+'%';chat.style.top=cfg.chatY+'%';chat.style.bottom='auto';}
     if(latest){latest.style.display=(cfg.showLatest&&!cfg.censorLatest)?'flex':'none';latest.style.left=cfg.latestX+'%';latest.style.top=cfg.latestY+'%';latest.style.right='auto';latest.style.transform='translateX(-50%)';}
