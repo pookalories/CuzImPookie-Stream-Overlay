@@ -63,6 +63,10 @@
             vertical-align: middle;
             margin: -0.2em 2px;
         }
+        body.censor-names #latest-follower,
+        body.censor-names #latest-subscriber,
+        body.censor-names #latest-donator,
+        body.censor-names .chat-username { filter: blur(6px); }
     </style>
 </head>
 <body class="font-sans text-white antialiased relative w-full h-full">
@@ -167,6 +171,19 @@
                 <button id="admin-chat" class="px-3 py-2 rounded-lg bg-slate-800 text-white text-sm">＋ Chat</button>
               </div>
             </div>
+            <div class="rounded-2xl border border-rose-500/30 bg-slate-900 p-5">
+              <div class="flex flex-wrap items-center justify-between gap-3 mb-3"><h2 class="font-bold text-lg">Safety-Zentrale</h2><span id="panic-status" class="text-xs text-emerald-300">Normalbetrieb</span></div>
+              <p class="text-xs text-slate-400 mb-4">Diese Schutzschalter werden live an OBS übertragen.</p>
+              <button id="panic-toggle" type="button" class="w-full rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold py-4 text-base tracking-wide">PANIC SCREEN AKTIVIEREN</button>
+              <div class="grid sm:grid-cols-2 gap-3 mt-4">
+                <label class="flex items-center gap-3 text-sm text-slate-300"><input id="cfg-censor-chat" type="checkbox" class="accent-rose-500"> Twitch-Chat ausblenden</label>
+                <label class="flex items-center gap-3 text-sm text-slate-300"><input id="cfg-censor-latest" type="checkbox" class="accent-rose-500"> Latest-Events ausblenden</label>
+                <label class="flex items-center gap-3 text-sm text-slate-300"><input id="cfg-censor-names" type="checkbox" class="accent-rose-500"> Namen unkenntlich machen</label>
+              </div>
+              <label class="block text-sm text-slate-300 mt-4">Panic-Screen Überschrift<input id="cfg-panic-title" maxlength="70" class="w-full mt-2 rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-white" value="Bin gleich zurück"></label>
+              <label class="block text-sm text-slate-300 mt-3">Panic-Screen Nachricht<input id="cfg-panic-message" maxlength="140" class="w-full mt-2 rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-white" value="Kurze Pause – gleich geht es weiter."></label>
+              <p class="text-[11px] text-slate-500 mt-3">Der Panic Screen überdeckt in OBS das gesamte Overlay. Du kannst ihn hier jederzeit wieder ausschalten.</p>
+            </div>
           </div>
           <div class="space-y-4">
             <div class="rounded-2xl border border-slate-700 bg-slate-900 p-5">
@@ -197,6 +214,14 @@
         </div>
       </div>
     </section>
+
+    <div id="panic-screen" class="hidden fixed inset-0 z-[80] items-center justify-center bg-slate-950 text-white text-center p-8">
+      <div class="max-w-3xl">
+        <div class="text-xs font-bold uppercase tracking-[.35em] text-slate-400 mb-5">CUZIMPOOKIE</div>
+        <div id="panic-title" class="text-5xl md:text-7xl font-extrabold tracking-tight">Bin gleich zurück</div>
+        <p id="panic-message" class="text-lg md:text-2xl text-slate-300 mt-5">Kurze Pause – gleich geht es weiter.</p>
+      </div>
+    </div>
 
     <script>
         let channel = 'cuzimpookie';
@@ -300,7 +325,7 @@
             const box = document.getElementById('chat-messages');
             const item = document.createElement('div');
             item.className = 'msg-enter bg-slate-950/70 border border-slate-800/70 rounded-xl px-3 py-1.5 text-xs leading-relaxed break-words';
-            item.innerHTML = `<span class="font-bold" style="color:${color}">${escapeHtml(username)}</span><span class="text-slate-400 mr-1.5">:</span><span class="text-slate-100">${renderEmotes(text, emotesTag)}</span>`;
+            item.innerHTML = `<span class="chat-username font-bold" style="color:${color}">${escapeHtml(username)}</span><span class="text-slate-400 mr-1.5">:</span><span class="text-slate-100">${renderEmotes(text, emotesTag)}</span>`;
 
             box.appendChild(item);
             while (box.children.length > 30) {
@@ -400,7 +425,7 @@
 
 <script>
 (() => {
-  const defaults={accent:'#38bdf8',bg:'#0b111e',opacity:72,width:360,blur:12,radius:16,showLatest:true,showChat:true,channel:'cuzimpookie'};
+  const defaults={accent:'#38bdf8',bg:'#0b111e',opacity:72,width:360,blur:12,radius:16,showLatest:true,showChat:true,channel:'cuzimpookie',panicMode:false,censorChat:false,censorLatest:false,censorNames:false,panicTitle:'Bin gleich zurück',panicMessage:'Kurze Pause – gleich geht es weiter.'};
   const params=new URLSearchParams(location.search);
   const admin=params.get('admin')==='1';
   const decodeConfig=()=>{try{const raw=new URLSearchParams(location.hash.slice(1)).get('cfg');return raw?{...defaults,...JSON.parse(decodeURIComponent(escape(atob(raw.replace(/ /g,'+')))))}:null}catch{return null}};
@@ -414,8 +439,12 @@
     document.documentElement.style.setProperty('--glass-blur',cfg.blur+'px');
     document.documentElement.style.setProperty('--panel-radius',cfg.radius+'px');
     const chat=$('chat-panel'), latest=$('latest-bar');
-    if(chat){chat.style.width=`min(${cfg.width}px,calc(100vw - 2rem))`;chat.style.display=cfg.showChat?'flex':'none'}
-    if(latest) latest.style.display=cfg.showLatest?'flex':'none';
+    if(chat){chat.style.width=`min(${cfg.width}px,calc(100vw - 2rem))`;chat.style.display=(cfg.showChat&&!cfg.censorChat)?'flex':'none'}
+    if(latest) latest.style.display=(cfg.showLatest&&!cfg.censorLatest)?'flex':'none';
+    document.body.classList.toggle('censor-names',!!cfg.censorNames);
+    const panic=$('panic-screen'); if(panic){panic.classList.toggle('hidden',!cfg.panicMode);panic.classList.toggle('flex',!!cfg.panicMode);$('panic-title').textContent=cfg.panicTitle||'Bin gleich zurück';$('panic-message').textContent=cfg.panicMessage||'Kurze Pause – gleich geht es weiter.';}
+    const panicButton=$('panic-toggle'); if(panicButton){panicButton.textContent=cfg.panicMode?'PANIC SCREEN DEAKTIVIEREN':'PANIC SCREEN AKTIVIEREN';panicButton.className='w-full rounded-xl '+(cfg.panicMode?'bg-emerald-600 hover:bg-emerald-500':'bg-rose-600 hover:bg-rose-500')+' text-white font-extrabold py-4 text-base tracking-wide';}
+    const panicStatus=$('panic-status'); if(panicStatus){panicStatus.textContent=cfg.panicMode?'PANIC SCREEN AKTIV':'Normalbetrieb';panicStatus.className='text-xs '+(cfg.panicMode?'text-rose-300':'text-emerald-300');}
     document.querySelectorAll('.glass-card').forEach(el=>el.style.borderRadius=cfg.radius+'px');
     const bar=$('controls-bar'); if(bar && params.get('obs')==='1')bar.style.display='none';
   }
@@ -423,7 +452,7 @@
   function persist(){try{localStorage.setItem('cuzimpookie_overlay_config',JSON.stringify(cfg))}catch{}apply();syncInputs();window.dispatchEvent(new CustomEvent('overlay-config-change',{detail:{...cfg}}))}
   window.__overlayApplyRemote=(remote)=>{cfg={...cfg,...remote};try{localStorage.setItem('cuzimpookie_overlay_config',JSON.stringify(cfg))}catch{}apply();syncInputs();if(cfg.channel&&$('channel-input')&&$('channel-input').value!==cfg.channel){$('channel-input').value=cfg.channel;connectTwitch(cfg.channel)}};
   function syncInputs(){
-    const map={accent:'cfg-accent',bg:'cfg-bg',opacity:'cfg-opacity',width:'cfg-width',blur:'cfg-blur',radius:'cfg-radius',showLatest:'cfg-show-latest',showChat:'cfg-show-chat',channel:'cfg-channel'};
+    const map={accent:'cfg-accent',bg:'cfg-bg',opacity:'cfg-opacity',width:'cfg-width',blur:'cfg-blur',radius:'cfg-radius',showLatest:'cfg-show-latest',showChat:'cfg-show-chat',channel:'cfg-channel',censorChat:'cfg-censor-chat',censorLatest:'cfg-censor-latest',censorNames:'cfg-censor-names',panicTitle:'cfg-panic-title',panicMessage:'cfg-panic-message'};
     Object.entries(map).forEach(([k,id])=>{const el=$(id);if(el)el.type==='checkbox'?el.checked=!!cfg[k]:el.value=cfg[k]});
     const feedback=$('admin-feedback');if(feedback)feedback.textContent=`Gespeichert · Chatbreite ${cfg.width}px · Transparenz ${cfg.opacity}%`;
   }
@@ -431,6 +460,9 @@
     $('admin-panel').classList.remove('hidden');
     const bind=(id,key,convert=v=>v)=>$(id).addEventListener('input',e=>{cfg[key]=convert(e.target.type==='checkbox'?e.target.checked:e.target.value);persist()});
     bind('cfg-accent','accent');bind('cfg-bg','bg');bind('cfg-opacity','opacity',Number);bind('cfg-width','width',Number);bind('cfg-blur','blur',Number);bind('cfg-radius','radius',Number);bind('cfg-show-latest','showLatest',v=>!!v);bind('cfg-show-chat','showChat',v=>!!v);bind('cfg-channel','channel',v=>v.trim().toLowerCase());
+    bind('cfg-censor-chat','censorChat',v=>!!v);bind('cfg-censor-latest','censorLatest',v=>!!v);bind('cfg-censor-names','censorNames',v=>!!v);
+    bind('cfg-panic-title','panicTitle',v=>v);bind('cfg-panic-message','panicMessage',v=>v);
+    $('panic-toggle').onclick=()=>{cfg.panicMode=!cfg.panicMode;persist()};
     $('admin-close').onclick=()=>{const u=new URL(location.href);u.searchParams.delete('admin');location.href=u.toString()};
     $('admin-reset').onclick=()=>{cfg={...defaults};persist();if($('channel-input'))$('channel-input').value=cfg.channel;connectTwitch(cfg.channel)};
     $('admin-follow').onclick=()=>{testFollow();$('preview-follower').textContent=$('latest-follower').textContent};
